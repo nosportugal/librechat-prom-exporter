@@ -5,7 +5,13 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from
 import { resetConfigForTests } from "../config.js";
 import { Agent, Conversation, Message, Transaction, User } from "../models/index.js";
 
-import { advancedGauges, resetAllTimeScheduleForTests, updateAdvancedMetrics } from "./advancedMetrics.js";
+import {
+  advancedGauges,
+  emailDomainExpr,
+  resetAllTimeScheduleForTests,
+  updateAdvancedMetrics,
+} from "./advancedMetrics.js";
+import { extractEmailDomain } from "./util.js";
 
 let mongod: MongoMemoryServer;
 
@@ -204,5 +210,32 @@ describe("updateAdvancedMetrics", () => {
 
     expect(await value(advancedGauges.messagesTotal24h)).toBe(3);
     expect(await value(advancedGauges.errorMessageCount)).toBe(1);
+  });
+});
+
+describe("emailDomainExpr", () => {
+  it("matches extractEmailDomain on edge cases", async () => {
+    const cases: unknown[] = [
+      "alice@acme.com",
+      "Bob@ACME.Com",
+      "@acme.com",
+      "alice@",
+      "no-at-sign",
+      "",
+      "a@b@c.com",
+      "x@y",
+      null,
+      42,
+    ];
+    const rows = await mongoose.connection
+      .db!.aggregate([
+        { $documents: cases.map((e, i) => ({ i, e })) },
+        { $project: { i: 1, d: emailDomainExpr("$e") } },
+      ])
+      .toArray();
+    const byIndex = new Map(rows.map((r) => [r.i as number, r.d as string]));
+    cases.forEach((e, i) => {
+      expect(byIndex.get(i), JSON.stringify(e)).toBe(extractEmailDomain(e as string));
+    });
   });
 });

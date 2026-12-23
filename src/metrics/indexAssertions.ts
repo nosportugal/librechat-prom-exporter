@@ -10,11 +10,6 @@ const RECOMMENDED_INDEXES: ReadonlyArray<{
   reason: string;
 }> = [
   {
-    collection: "messages",
-    key: { model: 1 },
-    reason: "all-time agent usage by user (model: /^agent_/)",
-  },
-  {
     collection: "transactions",
     key: { createdAt: 1 },
     reason: "24h / 7d / 30d cost windows",
