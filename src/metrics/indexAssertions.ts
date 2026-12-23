@@ -12,17 +12,12 @@ const RECOMMENDED_INDEXES: ReadonlyArray<{
   {
     collection: "messages",
     key: { model: 1 },
-    reason: "agent message scans (model: /^agent_/), per-model error rate, byModelType facet",
+    reason: "all-time agent usage by user (model: /^agent_/)",
   },
   {
     collection: "transactions",
     key: { createdAt: 1 },
-    reason: "c24h / c7d / c30d cost facets",
-  },
-  {
-    collection: "conversations",
-    key: { agent_id: 1 },
-    reason: "convIdToAgentId join-map build",
+    reason: "24h / 7d / 30d cost windows",
   },
   {
     collection: "users",
@@ -37,12 +32,7 @@ const RECOMMENDED_INDEXES: ReadonlyArray<{
   {
     collection: "messages",
     key: { createdAt: 1 },
-    reason: "every 30-day window (feedback, MCP, activity, retention, quality)",
-  },
-  {
-    collection: "messages",
-    key: { isCreatedByUser: 1, createdAt: -1 },
-    reason: "assistant-vs-user message splits across time windows",
+    reason: "the three 30-day message scans and the 5-minute active-user query",
   },
   {
     collection: "files",
@@ -55,9 +45,9 @@ const RECOMMENDED_INDEXES: ReadonlyArray<{
     reason: "per-user cost facets",
   },
   {
-    collection: "transactions",
+    collection: "conversations",
     key: { conversationId: 1 },
-    reason: "costByAgentAgg $match by convIdToAgentId keys",
+    reason: "cost-by-agent $lookup from transactions",
   },
 ];
 

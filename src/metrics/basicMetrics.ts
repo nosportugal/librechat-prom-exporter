@@ -24,6 +24,8 @@ import {
   Transaction,
 } from "../models/index.js";
 
+import { countAll } from "./counts.js";
+
 export const basicGauges = {
   users: new client.Gauge({
     name: "librechat_user_count",
@@ -131,26 +133,26 @@ export async function updateBasicMetrics(): Promise<void> {
       toolCallCount,
       transactionCount,
     ] = await Promise.all([
-      User.countDocuments({}),
-      Action.countDocuments({}),
-      Agent.countDocuments({}),
-      Assistant.countDocuments({}),
-      Balance.countDocuments({}),
-      Banner.countDocuments({}),
-      ConversationTag.countDocuments({}),
-      Conversation.countDocuments({}),
-      File.countDocuments({}),
-      Key.countDocuments({}),
-      Message.countDocuments({}),
-      PluginAuth.countDocuments({}),
-      Preset.countDocuments({}),
-      PromptGroup.countDocuments({}),
-      Prompt.countDocuments({}),
-      Session.countDocuments({}),
-      SharedLink.countDocuments({}),
-      Token.countDocuments({}),
-      ToolCall.countDocuments({}),
-      Transaction.countDocuments({}),
+      countAll(User),
+      countAll(Action),
+      countAll(Agent),
+      countAll(Assistant),
+      countAll(Balance),
+      countAll(Banner),
+      countAll(ConversationTag),
+      countAll(Conversation),
+      countAll(File),
+      countAll(Key),
+      countAll(Message),
+      countAll(PluginAuth),
+      countAll(Preset),
+      countAll(PromptGroup),
+      countAll(Prompt),
+      countAll(Session),
+      countAll(SharedLink),
+      countAll(Token),
+      countAll(ToolCall),
+      countAll(Transaction),
     ]);
     basicGauges.users.set(userCount);
     basicGauges.actions.set(actionCount);
