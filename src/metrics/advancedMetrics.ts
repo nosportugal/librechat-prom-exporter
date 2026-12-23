@@ -1016,9 +1016,7 @@ function allTimeTransactionsFacetPipeline(): PipelineStage[] {
   return [
     {
       $facet: {
-        tokenTotals: [
-          { $group: { _id: null, tokensSum: { $sum: { $abs: "$rawAmount" } }, txnCount: { $sum: 1 } } },
-        ],
+        tokenTotals: [{ $group: { _id: null, tokensSum: { $sum: { $abs: "$rawAmount" } }, txnCount: { $sum: 1 } } }],
         costByType: [
           ...PRICED_TRANSACTION_STAGES,
           { $group: { _id: "$tokenType", totalCost: { $sum: "$costUSD" }, count: { $sum: 1 } } },
@@ -1234,7 +1232,7 @@ export async function updateAdvancedMetrics(): Promise<void> {
     const users30dByDomain = countUsersByDomain(activity.users30d);
     setByDomain(
       advancedGauges.activeUserCountByDomain,
-      countUsersByDomain(active5minAgg.map((r) => r._id)),
+      countUsersByDomain(active5minAgg.map((r: { _id: unknown }) => r._id)),
     );
     setByDomain(advancedGauges.uniqueUserCount1dByDomain, countUsersByDomain(activity.users1d));
     setByDomain(advancedGauges.uniqueUserCount7dByDomain, countUsersByDomain(activity.users7d));

@@ -73,8 +73,16 @@ describe("extractWebSearchStats", () => {
 });
 
 describe("summarizeUserActivity", () => {
-  const row = (id: string, n1: number, n7: number, n30: number, days7: number, days30: number, up30 = 0, down30 = 0) =>
-    ({ _id: id, n1, n7, n30, days7, days30, up30, down30 });
+  const row = (
+    id: string,
+    n1: number,
+    n7: number,
+    n30: number,
+    days7: number,
+    days30: number,
+    up30 = 0,
+    down30 = 0,
+  ) => ({ _id: id, n1, n7, n30, days7, days30, up30, down30 });
 
   it("derives window counts, regulars, tiers and feedback from per-user rows", () => {
     const s = summarizeUserActivity([
