@@ -201,6 +201,15 @@ Counts LibreChat `web_search` tool invocations recorded in message content parts
 | `librechat_prompt_count_by_type`           | gauge | `type`     | Prompts by type.                                                  |
 | `librechat_active_banner_count`            | gauge | —          | Banners currently displayed.                                      |
 
+### Scheduled tasks
+
+Read from LibreChat's `schedules` collection. On LibreChat versions without scheduled tasks both metrics report `0`.
+
+| Metric                                   | Type  | Labels              | Notes                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| ---------------------------------------- | ----- | ------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `librechat_scheduled_task_count`         | gauge | —                   | Scheduled tasks that currently exist, enabled and paused. Tasks being deleted are excluded.                                                                                                                                                                                                                                                                                                                                             |
+| `librechat_scheduled_task_count_by_hour` | gauge | `hour`, `frequency` | Enabled scheduled tasks by the hour of day they are programmed to run, in each task's own timezone (wall-clock time as the user configured it, not UTC). `hour` is `0` to `23`, `every` for hourly tasks or a cron hour of `*`, `multiple` for cron hours with lists, ranges or steps, or `unknown`. `frequency` is `hourly`, `daily`, `weekdays`, `weekly`, `cron` or `unknown`. Based on the configured schedule, not on actual runs. |
+
 ### Adoption and engagement
 
 | Metric                                 | Type  | Labels    | Notes                                                                                                                                    |
