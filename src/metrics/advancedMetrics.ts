@@ -1026,7 +1026,6 @@ function allTimeTransactionsFacetPipeline(): PipelineStage[] {
           { $group: { _id: "$model", totalCost: { $sum: "$costUSD" }, count: { $sum: 1 } } },
         ],
         totalCost: [...PRICED_TRANSACTION_STAGES, { $group: { _id: null, totalCost: { $sum: "$costUSD" } } }],
-        byUser: [...PRICED_TRANSACTION_STAGES, { $group: { _id: "$user", cost: { $sum: "$costUSD" } } }],
         byModelType: [
           ...PRICED_TRANSACTION_STAGES,
           {
@@ -1044,28 +1043,35 @@ function allTimeTransactionsFacetPipeline(): PipelineStage[] {
           },
           { $project: { _id: 0, model: "$_id.model", tokenType: "$_id.tokenType", tokens: 1, convs: 1 } },
         ],
-        byModelUser: [
-          ...PRICED_TRANSACTION_STAGES,
-          {
-            $group: {
-              _id: { model: "$model", user: "$user", tokenType: "$tokenType" },
-              tokens: { $sum: { $abs: "$rawAmount" } },
-            },
-          },
-        ],
       },
     },
   ];
 }
+
+/**
+ * One row per (model, user, tokenType). Kept out of the `$facet` above: with
+ * thousands of users it outgrows the 100 MB `$facet` output limit and fails
+ * the whole aggregation. As its own pipeline its rows stream back in batches.
+ */
+const BY_MODEL_USER_PIPELINE: PipelineStage[] = [
+  ...PRICED_TRANSACTION_STAGES,
+  {
+    $group: {
+      _id: { model: "$model", user: "$user", tokenType: "$tokenType" },
+      tokens: { $sum: { $abs: "$rawAmount" } },
+      cost: { $sum: "$costUSD" },
+    },
+  },
+];
+
+type ByModelUserRow = { _id: { model: string; user: unknown; tokenType: string }; tokens: number; cost: number };
 
 type AllTimeTransactionsFacet = {
   tokenTotals: Array<{ tokensSum: number; txnCount: number }>;
   costByType: Array<{ _id: string; totalCost: number; count: number }>;
   costByModel: Array<{ _id: string; totalCost: number; count: number }>;
   totalCost: Array<{ totalCost: number }>;
-  byUser: Array<{ _id: unknown; cost: number }>;
   byModelType: Array<{ model: string; tokenType: string; tokens: number; convs: number }>;
-  byModelUser: Array<{ _id: { model: string; user: unknown; tokenType: string }; tokens: number }>;
 };
 
 /**
@@ -1090,6 +1096,26 @@ function costByAgentPipeline(conversationsCollection: string): PipelineStage[] {
     { $unwind: "$conv" },
     { $group: { _id: "$conv.agent_id", cost: { $sum: "$cost" } } },
   ];
+}
+
+/**
+ * Streams the (model, user, tokenType) rows and folds them into per-domain
+ * totals as they arrive, so the per-user rows never sit in memory together.
+ */
+async function sumByModelUser(domainOf: (user: unknown) => string): Promise<{
+  costByDomain: Map<string, number>;
+  tokensByModelDomain: Map<string, number>;
+}> {
+  const costByDomain: Map<string, number> = new Map();
+  const tokensByModelDomain: Map<string, number> = new Map();
+  const cursor = Transaction.aggregate<ByModelUserRow>(BY_MODEL_USER_PIPELINE).allowDiskUse(true).cursor();
+  for await (const row of cursor) {
+    const domain = domainOf(row._id.user);
+    costByDomain.set(domain, (costByDomain.get(domain) || 0) + row.cost);
+    const key = `${row._id.model}\u0000${row._id.tokenType}\u0000${domain}`;
+    tokensByModelDomain.set(key, (tokensByModelDomain.get(key) || 0) + row.tokens);
+  }
+  return { costByDomain, tokensByModelDomain };
 }
 
 let lastAllTimeRunStart = 0;
@@ -1524,6 +1550,7 @@ export async function updateAdvancedMetrics(): Promise<void> {
       messagesFacetAgg,
       agentUsageByUserAgg,
       transactionsFacetAgg,
+      byModelUser,
       costByAgentAgg,
       totalConvCount,
       convAgg,
@@ -1545,6 +1572,7 @@ export async function updateAdvancedMetrics(): Promise<void> {
         { allowDiskUse: true },
       ),
       Transaction.aggregate<AllTimeTransactionsFacet>(allTimeTransactionsFacetPipeline(), { allowDiskUse: true }),
+      sumByModelUser(domainOf),
       Transaction.aggregate<{ _id: string; cost: number }>(
         costByAgentPipeline(Conversation.collection.collectionName),
         { allowDiskUse: true },
@@ -1702,9 +1730,7 @@ export async function updateAdvancedMetrics(): Promise<void> {
       costByType: [],
       costByModel: [],
       totalCost: [],
-      byUser: [],
       byModelType: [],
-      byModelUser: [],
     };
     const tokensSum = txnFacet.tokenTotals[0]?.tokensSum || 0;
     const txnCount = txnFacet.tokenTotals[0]?.txnCount || 0;
@@ -1726,23 +1752,9 @@ export async function updateAdvancedMetrics(): Promise<void> {
     }
     advancedGauges.costPerConversationAvg.set(totalConvCount > 0 ? totalCost / totalConvCount : 0);
 
-    setByDomain(
-      advancedGauges.transactionCostByEmailDomain,
-      sumByDomain(
-        txnFacet.byUser,
-        (row) => row._id,
-        (row) => row.cost,
-        domainOf,
-      ),
-    );
-
-    const tokensByModelDomain: Map<string, number> = new Map();
-    for (const row of txnFacet.byModelUser) {
-      const key = `${row._id.model}\u0000${row._id.tokenType}\u0000${domainOf(row._id.user)}`;
-      tokensByModelDomain.set(key, (tokensByModelDomain.get(key) || 0) + row.tokens);
-    }
+    setByDomain(advancedGauges.transactionCostByEmailDomain, byModelUser.costByDomain);
     advancedGauges.transactionTokenSumByModelDomain.reset();
-    for (const [key, tokens] of tokensByModelDomain.entries()) {
+    for (const [key, tokens] of byModelUser.tokensByModelDomain.entries()) {
       const [model = "unknown", tokenType = "unknown", email_domain = "unknown"] = key.split("\u0000");
       advancedGauges.transactionTokenSumByModelDomain.set({ model, tokenType, email_domain }, tokens);
     }
