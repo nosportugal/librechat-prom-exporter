@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `librechat_scheduled_task_count` reports how many LibreChat scheduled tasks exist (enabled and paused), and `librechat_scheduled_task_count_by_hour{hour,frequency}` counts enabled scheduled tasks by the hour of day they are programmed to run, in each task's own timezone. Both report `0` on LibreChat versions without scheduled tasks.
+
 ## [0.11.0] - 2026-12-23
 
 ### Added

@@ -36,3 +36,25 @@ export const Token = models.Token;
 export const ToolCall = models.ToolCall;
 export const Transaction = models.Transaction;
 export const User = models.User;
+
+// LibreChat's scheduled tasks ("schedules" collection) are newer than the
+// pinned @librechat/data-schemas release, so register a minimal read-only model
+// unless a newer data-schemas already compiled one. On deployments without the
+// feature the collection is absent and queries simply return nothing.
+const scheduleSchema = new mongoose.Schema(
+  {
+    enabled: Boolean,
+    deleting: Boolean,
+    erased: Boolean,
+    tenantId: String,
+    cadence: {
+      frequency: String,
+      hour: Number,
+      minute: Number,
+      expression: String,
+    },
+  },
+  { strict: false, collection: "schedules" },
+);
+export const Schedule: mongoose.Model<mongoose.InferSchemaType<typeof scheduleSchema>> =
+  mongoose.models.Schedule ?? mongoose.model("Schedule", scheduleSchema);

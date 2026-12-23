@@ -19,6 +19,7 @@ import {
   SharedLink,
   Transaction,
   Action,
+  Schedule,
 } from "../models/index.js";
 
 import { extractEmailDomain } from "./util.js";
@@ -603,6 +604,17 @@ export const advancedGauges = {
     labelNames: ["tag"],
   }),
 
+  // --- Scheduled tasks ---
+  scheduledTaskCount: new client.Gauge({
+    name: "librechat_scheduled_task_count",
+    help: "Total scheduled tasks that currently exist (enabled and paused; excludes tasks being deleted)",
+  }),
+  scheduledTaskCountByHour: new client.Gauge({
+    name: "librechat_scheduled_task_count_by_hour",
+    help: "Enabled scheduled tasks by the hour of day they are programmed to run, in each task's own timezone (hour=0-23; 'every' for hourly or every-hour cron; 'multiple' for cron with several/ranged hours)",
+    labelNames: ["hour", "frequency"],
+  }),
+
   // --- Exporter operational ---
   exporterScrapeDurationSeconds: new client.Gauge({
     name: "librechat_exporter_scrape_duration_seconds",
@@ -686,6 +698,74 @@ export function extractWebSearchStats(facetResult: unknown): { total: number; un
   return {
     total: row?.total?.[0]?.count ?? 0,
     uniqueUsers: row?.uniqueUsers?.[0]?.count ?? 0,
+  };
+}
+
+export interface ScheduleCadenceRow {
+  enabled?: boolean | null;
+  cadence?: {
+    frequency?: string | null;
+    hour?: number | null;
+    expression?: string | null;
+  } | null;
+}
+
+const SCHEDULE_FREQUENCIES = new Set(["hourly", "daily", "weekdays", "weekly", "cron"]);
+
+/**
+ * Hour-of-day label for a scheduled task, in the task's own timezone (LibreChat
+ * stores `cadence.hour` / the cron hour field as wall-clock time in the task's
+ * `timezone`). Hourly cadences and a `*` cron hour run every hour; cron hour
+ * fields with lists, ranges or steps run at several hours.
+ */
+export function scheduleHourLabel(cadence: ScheduleCadenceRow["cadence"]): string {
+  if (!cadence) {
+    return "unknown";
+  }
+  if (cadence.frequency === "hourly") {
+    return "every";
+  }
+  if (cadence.frequency === "cron") {
+    const hourField = cadence.expression?.trim().split(/\s+/)[1];
+    if (hourField === undefined) {
+      return "unknown";
+    }
+    if (hourField === "*") {
+      return "every";
+    }
+    if (/^\d{1,2}$/.test(hourField) && Number(hourField) <= 23) {
+      return String(Number(hourField));
+    }
+    return "multiple";
+  }
+  const hour = cadence.hour;
+  return typeof hour === "number" && Number.isInteger(hour) && hour >= 0 && hour <= 23 ? String(hour) : "unknown";
+}
+
+/**
+ * Totals all scheduled tasks and buckets the enabled ones by programmed hour and
+ * frequency. Labels are bounded: no task, user, name, prompt or raw cron.
+ */
+export function summarizeSchedules(rows: ScheduleCadenceRow[]): {
+  total: number;
+  byHour: Array<{ hour: string; frequency: string; count: number }>;
+} {
+  const counts: Map<string, number> = new Map();
+  for (const row of rows) {
+    if (row.enabled === false) {
+      continue;
+    }
+    const rawFrequency = row.cadence?.frequency ?? "unknown";
+    const frequency = SCHEDULE_FREQUENCIES.has(rawFrequency) ? rawFrequency : "unknown";
+    const key = `${scheduleHourLabel(row.cadence)}\u0000${frequency}`;
+    counts.set(key, (counts.get(key) || 0) + 1);
+  }
+  return {
+    total: rows.length,
+    byHour: Array.from(counts.entries()).map(([key, count]) => {
+      const [hour = "unknown", frequency = "unknown"] = key.split("\u0000");
+      return { hour, frequency, count };
+    }),
   };
 }
 
@@ -2215,6 +2295,20 @@ export async function updateAdvancedMetrics(): Promise<void> {
   advancedGauges.conversationTagUsageCount.reset();
   for (const row of convTagUsageAgg) {
     advancedGauges.conversationTagUsageCount.set({ tag: row._id || "untagged" }, row.total);
+  }
+
+  __mark("Scheduled tasks");
+
+  // --- Scheduled tasks (empty on LibreChat versions without the feature) ---
+  const scheduleRows = await Schedule.find(
+    { deleting: { $ne: true }, erased: { $ne: true } },
+    { _id: 0, enabled: 1, "cadence.frequency": 1, "cadence.hour": 1, "cadence.expression": 1 },
+  ).lean<ScheduleCadenceRow[]>();
+  const scheduleSummary = summarizeSchedules(scheduleRows);
+  advancedGauges.scheduledTaskCount.set(scheduleSummary.total);
+  advancedGauges.scheduledTaskCountByHour.reset();
+  for (const row of scheduleSummary.byHour) {
+    advancedGauges.scheduledTaskCountByHour.set({ hour: row.hour, frequency: row.frequency }, row.count);
   }
 
   __mark("END");
